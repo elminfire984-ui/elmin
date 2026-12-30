@@ -45,6 +45,14 @@ async def public_ips(url: str):
   raise HTTPException(400, "Destino de rede privada bloqueado.")
  return ips
 
+def connected_peer_ip(response: httpx.Response) -> str | None:
+ try:
+  stream = response.extensions.get("network_stream")
+  peer = stream.get_extra_info("server_addr") if stream else None
+  return str(peer[0]) if isinstance(peer, tuple) else None
+ except Exception:
+  return None
+
 @app.get("/api/health")
 async def health():
  return {"status":"ok","service":"CLIP.AI","version":"0.3.1"}
@@ -72,6 +80,10 @@ async def import_video(body: ImportRequest):
    ips=await public_ips(current)
    try: response=await client.send(client.build_request("GET",current),stream=True)
    except httpx.HTTPError as exc: raise HTTPException(502,"Falha ao acessar a fonte: "+exc.__class__.__name__)
+   peer = connected_peer_ip(response)
+   if peer and (peer not in ips or not ipaddress.ip_address(peer).is_global):
+    await response.aclose()
+    raise HTTPException(400, "Destino de rede mudou durante a conexão; importação bloqueada.")
    if response.status_code in {301,302,303,307,308}:
     loc=response.headers.get("location"); await response.aclose()
     if not loc: raise HTTPException(502,"Redirecionamento sem destino.")

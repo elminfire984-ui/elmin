@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: clip-ai
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: MAX_IMPORT_BYTES
+        value: "524288000"

@@ -21,5 +21,27 @@ el("file").addEventListener("change",e=>{let f=e.target.files[0];if(f)loadVideo(
 video.addEventListener("loadedmetadata",()=>{el("end").value=Math.min(15,video.duration).toFixed(1)});
 el("importBtn").onclick=async()=>{let url=el("videoUrl").value.trim();if(!url){say("urlStatus","Cole um link primeiro.");return}el("importBtn").disabled=true;say("urlStatus","Verificando e importando…");try{let a=await fetch("/api/source-check",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url})});let info=await a.json();if(!a.ok)throw Error(info.detail||"Não foi possível verificar o link.");if(!info.can_import_now)throw Error(info.message);let b=await fetch("/api/import",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url})});let data=await b.json();if(!b.ok)throw Error(data.detail||"Falha ao importar.");loadVideo(data.video_url,data.filename+" · "+(data.size_bytes/1048576).toFixed(1)+" MB");say("urlStatus","Importação concluída.");}catch(e){say("urlStatus",e.message)}finally{el("importBtn").disabled=false}};
 el("addBtn").onclick=()=>{let s=Number(el("start").value),e=Number(el("end").value);if(!video.src||s<0||e<=s||e>video.duration){say("status","Confira os tempos e a duração do vídeo.");return}clips.push({s:s,e:e});render()};
-function render(){let box=el("clips");box.innerHTML="";clips.forEach((c,i)=>{let d=document.createElement("div");d.className="clip";let t=document.createElement("span");t.textContent="Corte "+(i+1)+" · "+fmt(c.s)+" – "+fmt(c.e);let actions=document.createElement("span");let p=document.createElement("button");p.className="btn alt";p.textContent="Prévia";p.onclick=()=>{video.currentTime=c.s;video.play()};let x=document.createElement("button");x.className="btn";x.textContent="Remover";x.onclick=()=>{clips.splice(i,1);render()};actions.append(p,x);d.append(t,actions);box.append(d)});if(!clips.length)box.textContent="Nenhum corte adicionado.";el("addBtn").disabled=!video.src}
+function render(){let box=el("clips");box.innerHTML="";clips.forEach((c,i)=>{let d=document.createElement("div");d.className="clip";let t=document.createElement("span");t.textContent="Corte "+(i+1)+" · "+fmt(c.s)+" – "+fmt(c.e);let actions=document.createElement("span");let p=document.createElement("button");p.className="btn alt";p.textContent="Prévia";p.onclick=()=>{video.currentTime=c.s;video.play()};let b=document.createElement("button");b.className="btn";b.textContent="Baixar";b.onclick=()=>exportClip(c,i);let x=document.createElement("button");x.className="btn alt";x.textContent="Remover";x.onclick=()=>{clips.splice(i,1);render()};actions.append(p,b,x);d.append(t,actions);box.append(d)});if(!clips.length)box.textContent="Nenhum corte adicionado.";el("addBtn").disabled=!video.src}
+function exportClip(c,index){
+ if(!video.src){say("status","Carregue um vídeo antes.");return}
+ if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream){say("status","Seu navegador não suporta exportação de vídeo. Use Chrome atualizado.");return}
+ say("status","Preparando exportação do corte "+(index+1)+"…");
+ const mode=el("format").value,vw=video.videoWidth,vh=video.videoHeight;
+ let w=vw,h=vh;
+ if(mode==="vertical"){h=Math.min(1920,Math.max(720,vh));w=Math.round(h*9/16)}
+ if(mode==="square"){w=h=Math.min(1080,Math.max(720,Math.min(vw,vh)))}
+ const canvas=document.createElement("canvas");canvas.width=w;canvas.height=h;
+ const ctx=canvas.getContext("2d");const stream=canvas.captureStream(30);
+ let audio=null;try{audio=video.captureStream?video.captureStream():null}catch(e){}
+ if(audio)audio.getAudioTracks().forEach(t=>stream.addTrack(t));
+ const mime=["video/webm;codecs=vp9,opus","video/webm;codecs=vp8,opus","video/webm"].find(x=>MediaRecorder.isTypeSupported(x));
+ if(!mime){say("status","WebM não suportado neste navegador.");stream.getTracks().forEach(t=>t.stop());return}
+ const recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:Math.min(24000000,Math.max(6000000,w*h*6))});
+ const chunks=[];let raf=0,finished=false;
+ function draw(){if(video.readyState>=2){ctx.fillStyle="#000";ctx.fillRect(0,0,w,h);let scale=Math.max(w/vw,h/vh),dw=vw*scale,dh=vh*scale;ctx.drawImage(video,(w-dw)/2,(h-dh)/2,dw,dh)}if(!video.paused&&video.currentTime<c.e)raf=requestAnimationFrame(draw)}
+ recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
+ recorder.onerror=()=>{say("status","Falha durante a exportação.");stream.getTracks().forEach(t=>t.stop())};
+ recorder.onstop=()=>{cancelAnimationFrame(raf);const blob=new Blob(chunks,{type:mime}),a=document.createElement("a"),u=URL.createObjectURL(blob);a.href=u;a.download="clip-ai-corte-"+String(index+1).padStart(2,"0")+".webm";a.click();setTimeout(()=>URL.revokeObjectURL(u),30000);stream.getTracks().forEach(t=>t.stop());if(audio)audio.getTracks().forEach(t=>t.stop());say("status","Corte exportado em WebM. A qualidade depende do navegador e do dispositivo.")};
+ video.pause();video.currentTime=c.s;video.onseeked=()=>{video.onseeked=null;recorder.start(200);video.play();draw();const timer=setInterval(()=>{if(video.currentTime>=c.e||video.ended){clearInterval(timer);video.pause();if(!finished){finished=true;recorder.stop()}}},60)};
+}
 </script></body></html>

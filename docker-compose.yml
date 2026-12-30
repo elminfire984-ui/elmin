@@ -1,0 +1,8 @@
+services:
+  clip-ai:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      CLIP_STORAGE: /tmp/clip-ai-storage
+      MAX_IMPORT_BYTES: 524288000
